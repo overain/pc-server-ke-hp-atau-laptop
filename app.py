@@ -1,7 +1,7 @@
-import os, re, shutil, socket, zipfile
+import json, os, re, shutil, socket, zipfile
 from urllib.parse import quote
 from pathlib import Path
-from fastapi import FastAPI, Request, Response, HTTPException, UploadFile, File, Depends
+from fastapi import FastAPI, Request, Response, HTTPException, UploadFile, File, Form, Depends
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 import auth
@@ -113,42 +113,71 @@ class _Sink:
     def flush(self): pass
     def drain(self): d = b"".join(self.buf); self.buf = []; return d
 
-def zip_stream(folder: Path, root_name: str):
-    sink = _Sink()
-    zf = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED, allowZip64=True)
-    zf.writestr(root_name + "/", b"")
+def _add_file(zf, sink, fp: Path, arc: str):
+    if fp.is_symlink() or fp.resolve() in SENSITIVE: return
+    try: src = open(fp, "rb")
+    except OSError: return
+    with src:
+        zi = zipfile.ZipInfo.from_file(fp, arc)
+        zi.compress_type = zipfile.ZIP_STORED
+        with zf.open(zi, "w", force_zip64=True) as dst:
+            while True:
+                c = src.read(1024 * 1024)
+                if not c: break
+                dst.write(c)
+                yield sink.drain()
+
+def _add_dir(zf, sink, folder: Path, arc_root: str):
+    zf.writestr(arc_root + "/", b"")
     for cur, dirs, files in os.walk(folder, followlinks=False):
         cur = Path(cur)
         dirs[:] = [d for d in dirs if not (cur / d).is_symlink()]
         rel = cur.relative_to(folder).as_posix()
-        arc_dir = root_name if rel == "." else root_name + "/" + rel
+        arc_dir = arc_root if rel == "." else arc_root + "/" + rel
         if not dirs and not files and rel != ".": zf.writestr(arc_dir + "/", b"")
         for fn in files:
-            fp = cur / fn
-            if fp.is_symlink() or fp.resolve() in SENSITIVE: continue
-            try: src = open(fp, "rb")
-            except OSError: continue
-            with src:
-                zi = zipfile.ZipInfo.from_file(fp, arc_dir + "/" + fn)
-                zi.compress_type = zipfile.ZIP_STORED
-                with zf.open(zi, "w", force_zip64=True) as dst:
-                    while True:
-                        c = src.read(1024 * 1024)
-                        if not c: break
-                        dst.write(c)
-                        yield sink.drain()
+            yield from _add_file(zf, sink, cur / fn, arc_dir + "/" + fn)
+        yield sink.drain()
+
+def zip_stream(items):
+    """items: list of (Path, arcname). Mengalirkan ZIP tanpa menulis ke disk."""
+    sink = _Sink()
+    zf = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED, allowZip64=True)
+    for p, arc in items:
+        if p.is_dir(): yield from _add_dir(zf, sink, p, arc)
+        elif p.is_file(): yield from _add_file(zf, sink, p, arc)
         yield sink.drain()
     zf.close()
     yield sink.drain()
+
+def _safe_name(n): return re.sub(r'[\\/:*?"<>|]', "_", n) or "folder"
+
+def _zip_response(items, zipname):
+    return StreamingResponse(zip_stream(items), media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(zipname + ".zip")})
 
 @app.get("/api/download-folder")
 def download_folder(space: str, path: str = "", user=Depends(current_user)):
     base, p = resolve(user, space, path)
     if not p.is_dir(): raise HTTPException(404, "Folder tidak ada")
-    name = p.name or (space[2:] if space.startswith("f:") else user if space == "me" else "bersama")
-    name = re.sub(r'[\\/:*?"<>|]', "_", name) or "folder"
-    return StreamingResponse(zip_stream(p, name), media_type="application/zip",
-        headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name + ".zip")})
+    name = _safe_name(p.name or (space[2:] if space.startswith("f:") else user if space == "me" else "bersama"))
+    return _zip_response([(p, name)], name)
+
+@app.post("/api/download-selected")
+def download_selected(space: str = Form(...), path: str = Form(""), names: str = Form(...), user=Depends(current_user)):
+    try: lst = json.loads(names)
+    except ValueError: raise HTTPException(400, "Format salah")
+    if not isinstance(lst, list) or not lst or len(lst) > 5000 or not all(isinstance(x, str) for x in lst):
+        raise HTTPException(400, "Tidak ada item dipilih")
+    items = []
+    for n in dict.fromkeys(lst):
+        if Path(n).name != n or n in ("", ".", ".."): raise HTTPException(400, "Nama tidak valid")
+        _, p = resolve(user, space, (path.rstrip("/") + "/" + n).lstrip("/"))
+        if not p.exists(): raise HTTPException(404, "Tidak ada: " + n)
+        items.append((p, _safe_name(n)))
+    if len(items) == 1 and items[0][0].is_file():
+        return FileResponse(items[0][0], filename=items[0][0].name)
+    return _zip_response(items, "unduhan-%d-item" % len(items))
 
 class PathBody(BaseModel):
     space: str

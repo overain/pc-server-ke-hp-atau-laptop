@@ -25,6 +25,7 @@ input[type=text],input[type=password]{background:#1e293b;color:#e2e8f0;border:1p
 <div id="admin" class="card" style="display:none;margin-bottom:12px"></div>
 <div class="card"><div class="crumb" id="crumb"></div>
 <div class="bar"><button onclick="mk()">+ Folder baru</button><button class="g" onclick="location='/api/download-folder?space='+space+'&path='+encodeURIComponent(path)">⬇ Unduh folder ini (ZIP)</button><span class="err" id="e"></span></div>
+<div class="bar" id="selbar" style="display:none"><label><input type="checkbox" id="all"> Pilih semua</label><span id="cnt" class="crumb"></span><button onclick="dlSel()">⬇ Unduh terpilih</button></div>
 <div id="drop">Seret file ke sini atau <a href="#" onclick="document.getElementById('f').click();return false" style="color:#60a5fa">pilih file</a> <span id="prog"></span>
 <input id="f" type="file" multiple style="display:none"></div><div id="list"></div></div></div>
 <script>
@@ -43,8 +44,8 @@ const sz=n=>n>1e9?(n/1e9).toFixed(2)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':n>1e3?
 const j=(a,b)=>a?a+'/'+b:b;
 async function load(){$('e').textContent='';try{const d=await api(`/api/list?space=${space}&path=${encodeURIComponent(path)}`);
  $('crumb').innerHTML=(path?`<a href="#" style="color:#60a5fa" onclick="up();return false">⬆ Naik</a> · `:'')+'/'+path;
- $('list').innerHTML=d.items.map(i=>`<div class="row"><span class="n" data-n="${encodeURIComponent(i.name)}" data-d="${i.dir?1:0}">${i.dir?'📁':'📄'} ${esc(i.name)}</span><span class="m">${i.dir?'':sz(i.size)}</span>
- ${i.dir?`<button class="g" data-a="zip" data-n="${encodeURIComponent(i.name)}">⬇ ZIP</button>`:''}<button class="g" data-a="rn" data-n="${encodeURIComponent(i.name)}">Ubah</button><button class="r" data-a="rm" data-n="${encodeURIComponent(i.name)}">Hapus</button></div>`).join('')||'<p class="crumb">Kosong</p>'}catch(e){if(e)$('e').textContent=e}}
+ $('list').innerHTML=d.items.map(i=>`<div class="row"><input type="checkbox" class="sel" value="${esc(i.name)}"><span class="n" data-n="${encodeURIComponent(i.name)}" data-d="${i.dir?1:0}">${i.dir?'📁':'📄'} ${esc(i.name)}</span><span class="m">${i.dir?'':sz(i.size)}</span>
+ ${i.dir?`<button class="g" data-a="zip" data-n="${encodeURIComponent(i.name)}">⬇ ZIP</button>`:''}<button class="g" data-a="rn" data-n="${encodeURIComponent(i.name)}">Ubah</button><button class="r" data-a="rm" data-n="${encodeURIComponent(i.name)}">Hapus</button></div>`).join('')||'<p class="crumb">Kosong</p>';updSel()}catch(e){if(e)$('e').textContent=e}}
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function up(){path=path.split('/').slice(0,-1).join('/');load()}
 $('list').onclick=async e=>{const t=e.target;if(!t.dataset.n)return;const n=decodeURIComponent(t.dataset.n);
@@ -88,5 +89,14 @@ async function openBrowse(p){try{const d=await api('/api/admin/browse?path='+enc
 async function addFolder(){try{const us=$('fall').checked?['*']:[...document.querySelectorAll('.fu:checked')].map(x=>x.value);
  await post('/api/admin/folders',{name:$('fn').value,path:$('fp').value,users:us.length?us:['admin'],readonly:$('fro').checked});renderAdmin();setSpace(space)}catch(x){$('ae').textContent=x||''}}
 async function addUser(){try{await post('/api/admin/users',{name:$('un').value,password:$('up').value,admin:$('ua').checked});renderAdmin()}catch(x){$('ue').textContent=x||''}}
+
+function sels(){return [...document.querySelectorAll('.sel:checked')].map(x=>x.value)}
+function updSel(){const n=sels().length,t=document.querySelectorAll('.sel').length;$('selbar').style.display=t?'flex':'none';$('cnt').textContent=n?n+' dipilih':'';$('all').checked=t>0&&n===t}
+$('list').addEventListener('change',e=>{if(e.target.classList.contains('sel'))updSel()});
+$('all').onchange=e=>{document.querySelectorAll('.sel').forEach(x=>x.checked=e.target.checked);updSel()};
+function dlSel(){const n=sels();if(!n.length){$('e').textContent='Centang file/folder dulu';return}$('e').textContent='';
+ const f=document.createElement('form');f.method='POST';f.action='/api/download-selected';
+ for(const [k,v] of [['space',space],['path',path],['names',JSON.stringify(n)]]){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;f.appendChild(i)}
+ document.body.appendChild(f);f.submit();f.remove()}
 $('p').onkeydown=e=>{if(e.key==='Enter')login()};init();
 </script></div></body></html>
