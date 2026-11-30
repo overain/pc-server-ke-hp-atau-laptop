@@ -14,6 +14,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 FNAME_RE = re.compile(r"^[\w .-]{1,32}$")
 SENSITIVE = {(ROOT / "users.json").resolve(), (ROOT / "folders.json").resolve()}
 
+VERSION = "1.4-pilih-unduh"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def current_user(request: Request):
@@ -55,6 +56,9 @@ def resolve(user, space, rel):
 class Login(BaseModel):
     username: str
     password: str
+
+@app.get("/api/version")
+def version(): return {"version": VERSION}
 
 @app.post("/api/login")
 def login(b: Login, request: Request, response: Response):

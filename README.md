@@ -22,3 +22,6 @@ Ubah PC Windows menjadi server file lokal. Laptop atau HP di jaringan yang sama 
 
 ## Keamanan
 Tanpa HTTPS, hanya untuk jaringan rumah/kantor tepercaya. Jangan buka port ke internet; untuk akses luar pakai Tailscale atau WireGuard. `users.json` dan `folders.json` tidak pernah ditampilkan lewat web.
+
+## Setelah update
+Hentikan server lama (tutup jendela `jalankan.bat`, atau Task Manager → akhiri `python.exe`), ganti file, lalu jalankan `jalankan.bat` lagi. Versi server tampil di bagian bawah halaman web; jika tertulis LAMA, server lama masih berjalan.
