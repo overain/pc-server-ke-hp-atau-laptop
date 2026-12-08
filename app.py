@@ -14,7 +14,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 FNAME_RE = re.compile(r"^[\w .-]{1,32}$")
 SENSITIVE = {(ROOT / "users.json").resolve(), (ROOT / "folders.json").resolve()}
 
-VERSION = "1.4-pilih-unduh"
+VERSION = "1.5-salin-pindah"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def current_user(request: Request):
@@ -210,6 +210,51 @@ def rename(b: PathBody, user=Depends(current_user)):
     new = p.with_name(Path(b.name).name)
     if new.exists(): raise HTTPException(409, "Nama sudah dipakai")
     p.rename(new); return {"ok": True}
+
+class PasteBody(BaseModel):
+    src_space: str
+    src_path: str = ""
+    names: list[str]
+    dst_space: str
+    dst_path: str = ""
+    move: bool = False
+
+def _free_name(folder: Path, name: str) -> Path:
+    """Nama yang belum dipakai: 'video.mp4' -> 'video (salinan).mp4', 'video (salinan 2).mp4', ..."""
+    tgt = folder / name
+    if not tgt.exists(): return tgt
+    stem, ext = (name, "") if (folder / name).is_dir() else (Path(name).stem, Path(name).suffix)
+    i = 1
+    while True:
+        cand = folder / f"{stem} (salinan{'' if i == 1 else ' ' + str(i)}){ext}"
+        if not cand.exists(): return cand
+        i += 1
+
+@app.post("/api/paste")
+def paste(b: PasteBody, user=Depends(current_user)):
+    """Salin (move=false) atau pindahkan (move=true) beberapa file/folder ke folder lain, boleh antar-ruang."""
+    writable(b.dst_space)
+    if b.move: writable(b.src_space)
+    _, dst = resolve(user, b.dst_space, b.dst_path)
+    if not dst.is_dir(): raise HTTPException(404, "Folder tujuan tidak ada")
+    if not b.names or len(b.names) > 5000: raise HTTPException(400, "Tidak ada item dipilih")
+    srcs = []
+    for n in dict.fromkeys(b.names):
+        if Path(n).name != n or n in ("", ".", ".."): raise HTTPException(400, "Nama tidak valid")
+        sbase, src = resolve(user, b.src_space, (b.src_path.rstrip("/") + "/" + n).lstrip("/"))
+        if src == sbase or not src.exists(): raise HTTPException(404, "Tidak ada: " + n)
+        if src.is_dir() and (dst == src or src in dst.parents):
+            raise HTTPException(400, "Folder tidak bisa ditempel ke dalam dirinya sendiri: " + n)
+        srcs.append(src)
+    count = 0
+    for src in srcs:
+        if b.move and src.parent == dst: continue  # sudah di sini
+        tgt = _free_name(dst, src.name)
+        if b.move: shutil.move(str(src), str(tgt))
+        elif src.is_dir(): shutil.copytree(src, tgt, symlinks=True)
+        else: shutil.copy2(src, tgt)
+        count += 1
+    return {"ok": True, "count": count}
 
 # ---------- ADMIN ----------
 def admin_only(user=Depends(current_user)):
