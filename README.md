@@ -8,7 +8,7 @@ Ubah PC Windows menjadi server file lokal. Laptop atau HP di jaringan yang sama 
 - Bagikan folder mana pun di PC lewat web (panel Admin), per user, opsi baca-saja
 - Upload (seret-lepas), download file, unduh seluruh folder atau beberapa file+folder terpilih sekaligus sebagai ZIP (streaming, tanpa batas ukuran), buat folder, ubah nama, hapus
 - Tambah/hapus user dari web
-- API salin/pindah (`/api/paste`) untuk aplikasi Render Remotion Mobile: salin atau potong file/folder ke folder lain, termasuk antar-ruang
+- Salin / pindah file dan folder lewat browser: centang item → 📋 Salin atau ✂ Pindah → buka folder tujuan (boleh ruang lain) → 📥 Tempel di sini. Nama bentrok jadi `nama (salinan).ext`. API yang sama (`/api/paste`) dipakai aplikasi Render Remotion Mobile
 
 ## Mulai
 1. Instal Python 3.10+ (centang "Add to PATH").

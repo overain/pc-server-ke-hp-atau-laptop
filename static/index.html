@@ -25,11 +25,12 @@ input[type=text],input[type=password]{background:#1e293b;color:#e2e8f0;border:1p
 <div id="admin" class="card" style="display:none;margin-bottom:12px"></div>
 <div class="card"><div class="crumb" id="crumb"></div>
 <div class="bar"><button onclick="mk()">+ Folder baru</button><button class="g" onclick="location='/api/download-folder?space='+space+'&path='+encodeURIComponent(path)">⬇ Unduh folder ini (ZIP)</button><span class="err" id="e"></span></div>
-<div class="bar" id="selbar" style="display:none"><label><input type="checkbox" id="all"> Pilih semua</label><span id="cnt" class="crumb"></span><button onclick="dlSel()">⬇ Unduh terpilih</button></div>
+<div class="bar" id="selbar" style="display:none"><label><input type="checkbox" id="all"> Pilih semua</label><span id="cnt" class="crumb"></span><button onclick="dlSel()">⬇ Unduh terpilih</button><button class="g" onclick="setClip(false)">📋 Salin</button><button class="g" onclick="setClip(true)">✂ Pindah</button></div>
+<div class="bar" id="clipbar" style="display:none;background:#0f172a;border:1px solid #2563eb;border-radius:10px;padding:10px"><span id="cliptxt" style="flex:1"></span><button onclick="paste()">📥 Tempel di sini</button><button class="g" onclick="clearClip()">Batal</button></div>
 <div id="drop">Seret file ke sini atau <a href="#" onclick="document.getElementById('f').click();return false" style="color:#60a5fa">pilih file</a> <span id="prog"></span>
 <input id="f" type="file" multiple style="display:none"></div><div id="list"></div></div></div>
 <script>
-let space='me',path='';const $=id=>document.getElementById(id);
+let space='me',path='',clip=null,spaceNames={};const $=id=>document.getElementById(id);
 async function api(url,opt){const r=await fetch(url,opt);if(r.status===401&&url!=='/api/login'){show(false);throw 0}
  if(!r.ok){let m='Error';try{m=(await r.json()).detail}catch{}throw m}return r.json()}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
@@ -37,7 +38,7 @@ function show(ok){$('login').style.display=ok?'none':'block';$('app').style.disp
 async function login(){try{await post('/api/login',{username:$('u').value,password:$('p').value});$('p').value='';init()}catch(e){$('le').textContent=e}}
 async function logout(){await post('/api/logout',{});show(false)}
 async function init(){try{const m=await api('/api/me');$('who').textContent='👤 '+m.user;$('adm').style.display=m.admin?'':'none';show(true);setSpace('me')}catch{show(false)}}
-async function setSpace(s){space=s;path='';const sp=await api('/api/spaces');
+async function setSpace(s){space=s;path='';const sp=await api('/api/spaces');sp.forEach(x=>spaceNames[x.id]=x.name);
  $('tabs').innerHTML=sp.map(x=>`<button class="${x.id==s?'':'g'}" data-s="${esc(x.id)}">${esc(x.name)}</button> `).join('');load()}
 $('tabs').onclick=e=>{if(e.target.dataset.s)setSpace(e.target.dataset.s)};
 const sz=n=>n>1e9?(n/1e9).toFixed(2)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':n>1e3?(n/1e3).toFixed(0)+' KB':n+' B';
@@ -90,6 +91,17 @@ async function addFolder(){try{const us=$('fall').checked?['*']:[...document.que
  await post('/api/admin/folders',{name:$('fn').value,path:$('fp').value,users:us.length?us:['admin'],readonly:$('fro').checked});renderAdmin();setSpace(space)}catch(x){$('ae').textContent=x||''}}
 async function addUser(){try{await post('/api/admin/users',{name:$('un').value,password:$('up').value,admin:$('ua').checked});renderAdmin()}catch(x){$('ue').textContent=x||''}}
 
+// ---- salin / pindah: centang item, Salin atau Pindah, buka folder tujuan, lalu Tempel di sini ----
+function setClip(move){const n=sels();if(!n.length){$('e').textContent='Centang file/folder dulu';return}$('e').textContent='';
+ clip={space,path,names:n,move};document.querySelectorAll('.sel').forEach(x=>x.checked=false);updSel();showClip()}
+function clearClip(){clip=null;showClip()}
+function showClip(){$('clipbar').style.display=clip?'flex':'none';if(!clip)return;
+ const what=clip.names.length===1?'"'+clip.names[0]+'"':clip.names.length+' item';
+ $('cliptxt').textContent=`${clip.move?'✂ Pindah':'📋 Salin'} ${what} dari ${spaceNames[clip.space]||clip.space}/${clip.path} → buka folder tujuan lalu klik Tempel`}
+async function paste(){if(!clip)return;$('e').textContent=clip.move?'Memindahkan…':'Menyalin…';
+ try{const r=await post('/api/paste',{src_space:clip.space,src_path:clip.path,names:clip.names,dst_space:space,dst_path:path,move:clip.move});
+  const msg=r.count+' item '+(clip.move?'dipindahkan':'disalin');if(clip.move)clip=null;showClip();await load();$('e').textContent=msg}
+ catch(x){$('e').textContent=x||''}}
 function sels(){return [...document.querySelectorAll('.sel:checked')].map(x=>x.value)}
 function updSel(){const n=sels().length,t=document.querySelectorAll('.sel').length;$('selbar').style.display=t?'flex':'none';$('cnt').textContent=n?n+' dipilih':'';$('all').checked=t>0&&n===t}
 $('list').addEventListener('change',e=>{if(e.target.classList.contains('sel'))updSel()});
@@ -98,5 +110,5 @@ function dlSel(){const n=sels();if(!n.length){$('e').textContent='Centang file/f
  const f=document.createElement('form');f.method='POST';f.action='/api/download-selected';
  for(const [k,v] of [['space',space],['path',path],['names',JSON.stringify(n)]]){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;f.appendChild(i)}
  document.body.appendChild(f);f.submit();f.remove()}
-fetch('/api/version').then(r=>r.json()).then(v=>$('ver').textContent='versi server: '+v.version).catch(()=>$('ver').textContent='versi server: LAMA (belum ada pilih-unduh) — restart/ganti file');$('p').onkeydown=e=>{if(e.key==='Enter')login()};init();
+fetch('/api/version').then(r=>r.json()).then(v=>$('ver').textContent='versi server: '+v.version).catch(()=>$('ver').textContent='versi server: LAMA — restart/ganti file');$('p').onkeydown=e=>{if(e.key==='Enter')login()};init();
 </script><div class="crumb" id="ver" style="text-align:center;font-size:12px;margin:18px 0">versi: memuat…</div></div></body></html>

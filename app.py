@@ -14,7 +14,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 FNAME_RE = re.compile(r"^[\w .-]{1,32}$")
 SENSITIVE = {(ROOT / "users.json").resolve(), (ROOT / "folders.json").resolve()}
 
-VERSION = "1.5-salin-pindah"
+VERSION = "1.6-web-salin-pindah"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def current_user(request: Request):
